@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0A0A0F">
 <meta name="mobile-web-app-capable" content="yes">
-<title>RatioBot v1.6</title>
+<title>RatioBot v1.7</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -28,6 +28,10 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1
 #cap small{display:block;color:var(--mut);font-size:.72em;margin-bottom:2px}
 .sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:760px;max-height:74vh;overflow:auto;background:rgba(10,10,15,.97);box-shadow:0 -8px 40px rgba(124,58,237,.25);border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0;padding:14px max(16px,env(safe-area-inset-left)) calc(22px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .28s ease;user-select:text}
 .sheet.open{transform:none}
+@media (orientation:landscape){.sheet{left:auto;top:0;bottom:0;right:0;margin:0;width:min(50vw,520px);max-width:none;max-height:none;height:100%;border-radius:18px 0 0 18px;border-bottom:1px solid var(--line);border-right:0;transform:translateX(105%);box-shadow:-8px 0 40px rgba(124,58,237,.25);padding:14px max(16px,env(safe-area-inset-right)) 22px 16px}}
+@media (orientation:portrait){.sheet{max-height:52vh;max-width:none}}
+#upd{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);padding:8px 14px;border-radius:999px;background:rgba(124,58,237,.9);color:#fff;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:5}
+#upd.on{opacity:1}
 .hd{display:flex;justify-content:space-between;align-items:center;position:sticky;top:-14px;background:rgba(10,10,15,.98);padding:6px 0 10px;z-index:2}
 .hd b{font-size:17px}
 section{border-top:1px solid var(--line);padding:12px 0}
@@ -66,10 +70,11 @@ code{font:12px ui-monospace,Menlo,monospace;color:var(--ink);overflow-wrap:anywh
 <div id="ble">simulation</div>
 <div id="mic"></div>
 <div id="cap"></div>
+<div id="upd"></div>
 <button id="gear" aria-label="Settings">⚙</button>
 
 <div class="sheet" id="sheet" role="dialog" aria-label="RatioBot settings">
-  <div class="hd"><b>RatioBot <span class="badge">v1.6</span></b><button class="btn" id="close">Close</button></div>
+  <div class="hd"><b>RatioBot <span class="badge">v1.7</span></b><button class="btn" id="close">Close</button></div>
 
   <section><h3>Body (ESP32)</h3>
     <div class="row"><button class="btn pri" id="bleBtn">Connect ESP32 (Bluetooth)</button><span class="mut" id="bleSt">Not connected — commands are simulated</span></div>
@@ -95,6 +100,7 @@ code{font:12px ui-monospace,Menlo,monospace;color:var(--ink);overflow-wrap:anywh
       <label>Eye style <select data-k="style"><option value="glow">Glow (default)</option><option value="friendly">Friendly (round eyes)</option><option value="cartoon">Cartoon (bars)</option></select></label>
       <label>Face size <input type="range" min="0.6" max="1.4" step="0.05" data-k="size"></label>
     </div>
+    <label>Screen orientation <select data-k="orient"><option value="auto">Auto (follow the phone)</option><option value="landscape">Landscape only</option><option value="portrait">Portrait only</option></select></label>
     <label class="ck"><input type="checkbox" data-k="mouth"> Show mouth</label>
     <label class="ck"><input type="checkbox" data-k="circuit"> Circuit lines background</label>
   </section>
@@ -139,6 +145,7 @@ code{font:12px ui-monospace,Menlo,monospace;color:var(--ink);overflow-wrap:anywh
 
 <script>
 {
+const APP_V='1.7';
 const $=id=>document.getElementById(id);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -167,7 +174,7 @@ function resize(){const d=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHe
 addEventListener('resize',resize);resize();
 
 /* ---------- settings ---------- */
-const DEF={name:'RatioBot',key:'',model:'gemini-2.5-flash',lang:'en-US',rate:.85,pitch:.9,voice:'',voiceInit:false,speed:180,stopDist:25,mode:'voice',always:false,color:'#5CFF8A',style:'glow',copy:false,size:1,mouth:true,circuit:false,face:false,track:false,flip:false,motion:true};
+const DEF={name:'RatioBot',key:'',model:'gemini-2.5-flash',lang:'en-US',rate:.85,pitch:.9,voice:'',voiceInit:false,speed:180,stopDist:25,mode:'voice',always:false,color:'#5CFF8A',style:'glow',copy:false,orient:'auto',size:1,mouth:true,circuit:false,face:false,track:false,flip:false,motion:true};
 const VIO='#7C3AED',CYAN='#22D3EE',ORG='#FF7A1A';
 let S={...DEF};
 try{S={...DEF,...JSON.parse(localStorage.getItem('robotface')||'{}')}}catch(e){}
@@ -705,7 +712,7 @@ function gMouth(name,U,t,now){
   let [type,w,d]=GM[name]||GM.neutral;
   let o=0;
   if(speaking){const env=Math.exp(-(now-lastWord)/320);o=(.3+.7*Math.abs(Math.sin(t*13)))*(.55+.45*env)}
-  if(S.copy&&S.face&&now-userMouthT<600)o=Math.max(o,clamp((userJaw-.08)*1.5,0,1));
+  if(S.face&&now-userMouthT<600)o=Math.max(o,clamp((userJaw-.08)*1.5,0,1));
   ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=U*.085;
   if(o>.08&&type!=='open'){type='open';w=Math.max(.36,w*.75);d=o*.5}
   else if(type==='open')d=Math.max(d,o*.5);
@@ -721,7 +728,7 @@ function gMouth(name,U,t,now){
 function renderGlow(name,cxL,cxR,cy,mx,my,U,blL,blR,t,now,alpha,scale,mouthOn){
   const col=S.color;
   ctx.save();ctx.globalAlpha=alpha;
-  if(scale!==1){ctx.translate(W/2,H/2);ctx.scale(scale,scale);ctx.translate(-W/2,-H/2)}
+  if(scale!==1){ctx.translate(faceCX,faceCY);ctx.scale(scale,scale);ctx.translate(-faceCX,-faceCY)}
   ctx.fillStyle=col;ctx.strokeStyle=col;ctx.shadowColor=col;ctx.shadowBlur=U*.22;ctx.lineCap='round';ctx.lineJoin='round';
   for(const[cx,side,b]of[[cxL,-1,blL],[cxR,1,blR]]){
     ctx.save();ctx.translate(cx,cy);
@@ -843,7 +850,7 @@ function drawMouth(cx,cy,U,t,dt,now){
   const m={c:0,w:.7,o:0,v:0,...(MX[expr]||MX.neutral)};
   let o=m.o,c=m.c;
   if(speaking){const env=Math.exp(-(now-lastWord)/320);o=Math.max(o,(.25+.75*Math.abs(Math.sin(t*13)))*(.55+.45*env)*.8)}
-  if(S.copy&&S.face&&now-userMouthT<600){o=Math.max(o,clamp((userJaw-.08)*1.4,0,1));c=clamp(c+userSmile*.8,-1,1)}
+  if(S.face&&now-userMouthT<600){o=Math.max(o,clamp((userJaw-.08)*1.4,0,1));if(S.copy)c=clamp(c+userSmile*.8,-1,1)}
   const k=1-Math.exp(-dt*(speaking?22:10));
   mcur.c+=(c-mcur.c)*k;mcur.w+=(m.w-mcur.w)*k;mcur.o+=(o-mcur.o)*k;mcur.v+=(m.v-mcur.v)*k;
   const w=U*.95*mcur.w,lw=Math.max(2.5,U*.13),curve=mcur.c*U*.32;
@@ -864,6 +871,7 @@ function drawMouth(cx,cy,U,t,dt,now){
   ctx.restore();
 }
 
+let area={x:0,y:0,w:innerWidth,h:innerHeight},faceCX=innerWidth/2,faceCY=innerHeight/2;
 let nextBlink=performance.now()+1800,blinkStart=-1,justDbl=false,last=performance.now();
 function frame(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;const t=now/1000;
@@ -893,20 +901,25 @@ function frame(now){
   const sz=clamp(+S.size||1,.6,1.4);
   const bob=speaking?Math.sin(t*14)*.045:Math.sin(t*1.6)*.012;
   const talk=speaking?1+.07*Math.sin(t*20):1;
+  const port=H>W,open=sheet.classList.contains('open');
+  const areaT=open?(port?{x:0,y:0,w:W,h:H*.48}:{x:0,y:0,w:W*.5,h:H}):{x:0,y:0,w:W,h:H};
+  const ak=1-Math.exp(-dt*9);for(const k of['x','y','w','h'])area[k]+=(areaT[k]-area[k])*ak;
+  const AX=area.x+area.w/2,AY=area.y+area.h/2,AW=area.w,AH=area.h;
   let U,eyeHalfW,eyeHalfH,gap,mouthY,mouthExt;
-  if(S.style==='glow'){U=Math.min(W*.13,H*.26)*sz;eyeHalfW=U*.5;eyeHalfH=U*.42;gap=U*1.6;mouthY=U*.9;mouthExt=U*.45}
-  else if(S.style==='friendly'){U=Math.min(W*.07,H*.14)*sz;eyeHalfW=eyeHalfH=U*1.16;gap=U*4.2;mouthY=U*1.45;mouthExt=U*.6}
-  else{U=Math.min(W*.095,H*.19)*sz;eyeHalfW=U*.6;eyeHalfH=U*1.05;gap=U*2.5;mouthY=U*1.6;mouthExt=U*.6}
+  if(S.style==='glow'){U=(port?Math.min(W*.28,H*.16):Math.min(W*.13,H*.26))*sz;eyeHalfW=U*.5;eyeHalfH=U*.42;gap=U*1.6;mouthY=U*.9;mouthExt=U*.45}
+  else if(S.style==='friendly'){U=(port?Math.min(W*.15,H*.08):Math.min(W*.07,H*.14))*sz;eyeHalfW=eyeHalfH=U*1.16;gap=U*4.2;mouthY=U*1.45;mouthExt=U*.6}
+  else{U=(port?Math.min(W*.2,H*.1):Math.min(W*.095,H*.19))*sz;eyeHalfW=U*.6;eyeHalfH=U*1.05;gap=U*2.5;mouthY=U*1.6;mouthExt=U*.6}
   const mouthOn=S.mouth&&(S.style==='glow'||expr!=='sick');
   const faceTop=-eyeHalfH,faceBot=mouthOn?mouthY+mouthExt:eyeHalfH;
-  const cy0=H/2-(faceTop+faceBot)/2;
-  const maxX=Math.max(0,W/2-gap/2-eyeHalfW-W*.05);
-  const maxY=Math.max(0,(H*.88-(faceBot-faceTop))/2);
+  const cy0=AY-(faceTop+faceBot)/2;
+  const maxX=Math.max(0,AW/2-gap/2-eyeHalfW-AW*.05);
+  const maxY=Math.max(0,(AH*.88-(faceBot-faceTop))/2);
   const ox=gx*maxX,oy=gy*maxY;
-  const cxL=W/2-gap/2+ox,cxR=W/2+gap/2+ox,cy=cy0+oy+bob*U;
+  const cxL=AX-gap/2+ox,cxR=AX+gap/2+ox,cy=cy0+oy+bob*U;
+  faceCX=AX+ox;faceCY=cy;
   if(S.style==='glow'){
     const blL=Math.min(blRaw,1-eyeCloseL*.95),blR=Math.min(blRaw,1-eyeCloseR*.95);
-    const mx=W/2+ox*.92,my=cy+mouthY;
+    const mx=AX+ox*.92,my=cy+mouthY;
     if(transT<1){
       const e=transT*transT*(3-2*transT);
       renderGlow(prevExpr,cxL,cxR,cy,mx,my,U,blL,blR,t,now,1-e,1-.12*e,mouthOn);
@@ -924,7 +937,7 @@ function frame(now){
       renderExpression(expr,cxL,cxR,cy,ox,oy,ew,eh,sw,bl,talk,S.color,t,1,1);
     }
   }
-  if(mouthOn&&S.style!=='glow')drawMouth(W/2+ox*.92,cy+mouthY,U,t,dt,now);
+  if(mouthOn&&S.style!=='glow')drawMouth(AX+ox*.92,cy+mouthY,U,t,dt,now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -1092,7 +1105,12 @@ document.addEventListener('visibilitychange',()=>{const vis=document.visibilityS
   if(typeof stopFace==='function'){if(!vis&&camStream)stopFace();else if(vis&&S.face&&!camStream)startFace()}});
 async function firstStart(){
   started=true;keepAwake();
-  try{await document.documentElement.requestFullscreen?.();await screen.orientation?.lock?.('landscape')}catch(e){}
+  try{await document.documentElement.requestFullscreen?.()}catch(e){}
+  applyOrient();
+}
+
+async function applyOrient(){
+  try{if(S.orient==='auto')screen.orientation?.unlock?.();else await screen.orientation?.lock?.(S.orient)}catch(e){}
 }
 
 /* ---------- touch on face ---------- */
@@ -1247,12 +1265,29 @@ $('gentleBtn').onclick=()=>{S.rate=.85;S.pitch=.9;const m=findMale();if(m)S.voic
   $('voiceSel').value=S.voice;$('voiceSt').textContent=m?'':'No male voice found on this phone. Pick one from the list.';
   speak('Hello. I am '+S.name+'... Are you okay?')};
 sheet.querySelector('[data-k=circuit]').addEventListener('change',drawCircuit);
+sheet.querySelector('[data-k=orient]').addEventListener('change',applyOrient);
 drawCircuit();
 setMode(S.mode);bleStatus(false);
 if(S.face)startFace();
 if('speechSynthesis' in window)speechSynthesis.getVoices();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>log('sw: '+e.message));
-log('RatioBot v1.6 ready. Tap the face to talk, long-press for settings.');
+let swReg=null,pendingV=null;
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(r=>{swReg=r}).catch(e=>log('sw: '+e.message));
+async function checkUpdate(){
+  try{
+    const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;
+    const j=await r.json();if(j&&j.v&&String(j.v)!==APP_V){pendingV=String(j.v);if(swReg)swReg.update().catch(()=>{})}
+  }catch(e){}
+}
+setInterval(()=>{
+  if(!pendingV)return;
+  const busy=speaking||listening||actBusy||(lastDrive&&lastDrive!=='M 0 0')||sheet.classList.contains('open');
+  if(busy)return;
+  const u=$('upd');u.textContent='Updating to v'+pendingV+'…';u.classList.add('on');pendingV=null;
+  setTimeout(()=>location.reload(),1200);
+},2000);
+setInterval(checkUpdate,60000);setTimeout(checkUpdate,5000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
+log('RatioBot v'+APP_V+' ready. Tap the face to talk, long-press for settings.');
 }
 </script>
 </body>

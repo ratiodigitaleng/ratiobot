@@ -1,5 +1,5 @@
-// RatioBot service worker: network first, so updates show right away; cached copy when offline.
-const CACHE = 'ratiobot-v1.6';
+// RatioBot service worker: network first (skipping the HTTP cache), so updates show right away; cached copy when offline.
+const CACHE = 'ratiobot-v1.7';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
@@ -8,6 +8,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); return r; })
+  e.respondWith(fetch(u.href, { cache: 'no-cache' }).then(r => {
+      if (r.ok && !u.pathname.endsWith('version.json')) { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); }
+      return r;
+    })
     .catch(() => caches.match(e.request).then(r => r || caches.match('./index.html'))));
 });
