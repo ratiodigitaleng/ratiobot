@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0A0A0F">
 <meta name="mobile-web-app-capable" content="yes">
-<title>RatioBot v1.3</title>
+<title>RatioBot v1.4</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -69,7 +69,7 @@ code{font:12px ui-monospace,Menlo,monospace;color:var(--ink);overflow-wrap:anywh
 <button id="gear" aria-label="Settings">⚙</button>
 
 <div class="sheet" id="sheet" role="dialog" aria-label="RatioBot settings">
-  <div class="hd"><b>RatioBot <span class="badge">v1.3</span></b><button class="btn" id="close">Close</button></div>
+  <div class="hd"><b>RatioBot <span class="badge">v1.4</span></b><button class="btn" id="close">Close</button></div>
 
   <section><h3>Body (ESP32)</h3>
     <div class="row"><button class="btn pri" id="bleBtn">Connect ESP32 (Bluetooth)</button><span class="mut" id="bleSt">Not connected — commands are simulated</span></div>
@@ -115,6 +115,8 @@ code{font:12px ui-monospace,Menlo,monospace;color:var(--ink);overflow-wrap:anywh
       <label>Voice speed <input type="range" min="0.6" max="1.6" step="0.05" data-k="rate"></label>
       <label>Voice pitch <input type="range" min="0.5" max="2" step="0.05" data-k="pitch"></label>
     </div>
+    <label>Voice <select id="voiceSel" data-k="voice"><option value="">Auto (match language)</option></select></label>
+    <div class="row" style="margin-bottom:10px"><button class="btn" id="voiceTest">Test voice</button><button class="btn" id="gentleBtn">Gentle robot preset</button><span class="mut" id="voiceSt"></span></div>
     <label class="ck"><input type="checkbox" data-k="always"> Always listening (Voice mode)</label>
   </section>
 
@@ -153,12 +155,13 @@ function resize(){const d=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHe
 addEventListener('resize',resize);resize();
 
 /* ---------- settings ---------- */
-const DEF={name:'RatioBot',key:'',model:'gemini-2.5-flash',lang:'en-US',rate:1.05,pitch:1.3,speed:180,stopDist:25,mode:'voice',always:false,color:'#A3FF12',face:false,track:false,flip:false,motion:true};
+const DEF={name:'RatioBot',key:'',model:'gemini-2.5-flash',lang:'en-US',rate:.85,pitch:.9,voice:'',voiceInit:false,speed:180,stopDist:25,mode:'voice',always:false,color:'#A3FF12',face:false,track:false,flip:false,motion:true};
 const VIO='#7C3AED',CYAN='#22D3EE',ORG='#FF7A1A';
 let S={...DEF};
 try{S={...DEF,...JSON.parse(localStorage.getItem('robotface')||'{}')}}catch(e){}
 if(['#4da6ff','#38e8ff'].includes(String(S.color).toLowerCase()))S.color=DEF.color;
 if(S.name==='Robo')S.name=DEF.name;
+if(+S.rate===1.05&&+S.pitch===1.3){S.rate=DEF.rate;S.pitch=DEF.pitch}
 const save=()=>{try{localStorage.setItem('robotface',JSON.stringify(S))}catch(e){}};
 
 /* ---------- log / caption ---------- */
@@ -607,6 +610,7 @@ const EX={
 let expr='neutral',prevExpr='neutral',transT=1,exprUntil=0,lastInteract=performance.now();
 let gx=0,gy=0,tgx=0,tgy=0,nextLook=0,driveDir=null,speaking=false,listening=false;
 let faceSeen=0,faceGaze={x:0,y:0},faceMood='no one in front';
+let userClosed=false,closedSince=0,sleptByFace=false,eyeClose=0;
 function setExpr(n,ms){
   const resolved=normExpr(n);
   if(resolved!==expr){prevExpr=expr;expr=resolved;transT=0}
@@ -648,6 +652,9 @@ function frame(now){
   if(blinkStart>=0){const p=(now-blinkStart)/150;
     if(p>=1){blinkStart=-1;if(!justDbl&&Math.random()<.18){justDbl=true;nextBlink=now+90}else{justDbl=false;nextBlink=now+2000+Math.random()*4000}}
     else bl=1-Math.sin(Math.PI*p)*.92}
+  const ecT=(userClosed&&faceSeen&&now-faceSeen<600)?1:0;
+  eyeClose+=(ecT-eyeClose)*(1-Math.exp(-dt*28));
+  bl=Math.min(bl,1-eyeClose*.92);
 
   if(driveDir){tgx=driveDir.x;tgy=driveDir.y}
   else if(faceSeen&&now-faceSeen<700){tgx=faceGaze.x;tgy=faceGaze.y;nextLook=now+1500}
@@ -657,7 +664,7 @@ function frame(now){
   ctx.shadowBlur=0;
   ctx.clearRect(0,0,W,H);
 
-  const ew=Math.min(W*.135,H*.27);
+  const ew=Math.min(W*.095,H*.19);
   const eh=ew*2.1;
   const sw=ew*.28;
   const gap=ew*2.5;
@@ -763,8 +770,8 @@ const LOCAL=[
   [/\b(love|mahal)\b/,()=>({say:'I love you too!',emotion:'love'})],
   [/\b(happy|smile|ngiti|masaya)\b/,()=>({say:'Yay!',emotion:'happy'})],
   [/\b(time|oras)\b/,()=>({say:'It is '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+'.',emotion:'thinking'})],
-  [/\b(name|pangalan)\b/,()=>({say:'I am '+S.name+'.',emotion:'happy'})],
-  [/\b(hello|hi|hey|kumusta|musta)\b/,()=>({say:'Hello! I am '+S.name+'.',emotion:'happy'})]
+  [/\b(name|pangalan)\b/,()=>({say:'My name is... '+S.name+'. I am your robot friend.',emotion:'happy'})],
+  [/\b(hello|hi|hey|kumusta|musta)\b/,()=>({say:'Hello. I am '+S.name+'... How are you feeling today?',emotion:'happy'})]
 ];
 function localBrain(low){
   for(const[re,f]of LOCAL)if(re.test(low))return f();
@@ -772,7 +779,7 @@ function localBrain(low){
 }
 const hist=[];
 async function askAI(text){
-  const sys=`You are ${S.name}, a small tank-track robot. A phone mounted on your front is your face and shows your two eyes. You hear the user through the phone mic and your reply is spoken aloud. Keep replies short (max 2 sentences), friendly, in the same language the user used (English, Tagalog or Taglish). Reply ONLY with JSON: {"say":string,"emotion":one of "${Object.keys(EX).join('|')}","actions":[{"move":"forward|back|left|right|stop","ms":100-5000,"speed":60-255}]}. Use actions only when the user asks you to move or it clearly fits (dance = quick left/right turns). Sensor readings: ${JSON.stringify(sensors)}. Body connected: ${!!rx}. Current mode: ${S.mode}. Camera sees: ${S.face?faceMood:'camera off'}.`;
+  const sys=`You are ${S.name}, a small tank-track robot. A phone mounted on your front is your face and shows your two eyes. You hear the user through the phone mic and your reply is spoken aloud. Personality: a gentle, calm, caring little robot; polite and curious, a bit childlike; short simple sentences with small pauses (commas or '...'); often checks how the person feels. Never say you are a character from a movie. Keep replies short (max 2 sentences), in the same language the user used (English, Tagalog or Taglish). Reply ONLY with JSON: {"say":string,"emotion":one of "${Object.keys(EX).join('|')}","actions":[{"move":"forward|back|left|right|stop","ms":100-5000,"speed":60-255}]}. Use actions only when the user asks you to move or it clearly fits (dance = quick left/right turns). Sensor readings: ${JSON.stringify(sensors)}. Body connected: ${!!rx}. Current mode: ${S.mode}. Camera sees: ${S.face?faceMood:'camera off'}.`;
   hist.push({role:'user',parts:[{text}]});
   while(hist.length>12||(hist.length&&hist[0].role!=='user'))hist.shift();
   const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.model)}:generateContent`,{
@@ -806,7 +813,7 @@ function speak(text){
   speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(text);u.lang=S.lang;u.rate=+S.rate;u.pitch=+S.pitch;
   const vs=speechSynthesis.getVoices(),L=S.lang.toLowerCase(),pre=L.split('-')[0]+'-';
-  const v=vs.find(v=>v.lang.replace('_','-').toLowerCase()===L)||vs.find(v=>v.lang.replace('_','-').toLowerCase().startsWith(pre));
+  const v=(S.voice&&vs.find(v=>v.name===S.voice))||vs.find(v=>v.lang.replace('_','-').toLowerCase()===L)||vs.find(v=>v.lang.replace('_','-').toLowerCase().startsWith(pre));
   if(v)u.voice=v;
   u.onstart=()=>{speaking=true};
   u.onend=u.onerror=()=>{speaking=false;if(S.always&&S.mode==='voice'&&!micBlocked)setTimeout(listen,350)};
@@ -902,6 +909,12 @@ function detLoop(){
         browDown=avg('browDownLeft','browDownRight'),jaw=v('jawOpen'),browUp=v('browInnerUp'),
         wide=avg('eyeWideLeft','eyeWideRight'),bl=v('eyeBlinkLeft'),br=v('eyeBlinkRight');
   let react=null,mood='a person, neutral face';
+  const both=bl>.5&&br>.5;
+  if(both){if(!userClosed){userClosed=true;closedSince=now}
+    if(now-closedSince>2000&&!sleptByFace&&!speaking&&!listening){sleptByFace=true;setExpr('sleepy')}
+    faceMood='a person with eyes closed';return}
+  userClosed=false;
+  if(sleptByFace){sleptByFace=false;setExpr('happy',1200);lastReact=now}
   if(Math.abs(bl-br)>.45&&Math.max(bl,br)>.6){react='wink';mood='a person winking'}
   else if(jaw>.45&&(browUp>.35||wide>.25)){react='surprised';mood='a person looking surprised'}
   else if(smile>.75){react='love';mood='a person smiling big'}
@@ -909,7 +922,7 @@ function detLoop(){
   else if(browDown>.5){react='angry';mood='a person frowning, maybe annoyed'}
   else if(frown>.3||(browUp>.5&&smile<.1)){react='sad';mood='a person who looks sad'}
   faceMood=mood;
-  if(wasGone&&now-lastGreet>60000){lastGreet=now;setExpr('happy',2000);if(!speaking&&!listening)speak('Hi!')}
+  if(wasGone&&now-lastGreet>60000){lastGreet=now;setExpr('happy',2000);if(!speaking&&!listening)speak('Hello... I see you.')}
   else if(react&&!speaking&&!listening&&expr!=='thinking'&&now-lastReact>2500&&expr!==react){lastReact=now;setExpr(react,1800)}
   if(S.track&&S.mode!=='manual'&&!actBusy&&now-lastTurn>900&&Math.abs(nose.x-.5)>.18){
     lastTurn=now;const right=(nose.x>.5)!==S.flip;
@@ -929,6 +942,22 @@ addEventListener('devicemotion',e=>{
   if(rx&&Math.abs(a.z)>8){if(!tiltSince)tiltSince=now;if(now-tiltSince>1200&&now-fellSaid>15000){fellSaid=now;stopAll();setExpr('sweat',4000);speak('Help, I fell over!')}}
   else tiltSince=0;
 });
+
+/* ---------- voices ---------- */
+const MALE=/\b(male|man|guy|david|mark|daniel|alex|fred|james|george|ryan|aaron|tom)\b|x-(iol|iom|tpd|gba|rjs)/i;
+function findMale(){const vs=speechSynthesis.getVoices(),pre=S.lang.toLowerCase().split('-')[0];
+  const ok=v=>v.lang.replace('_','-').toLowerCase().startsWith(pre)&&MALE.test(v.name+' '+v.voiceURI)&&!/female|woman/i.test(v.name);
+  return vs.find(v=>ok(v)&&v.lang.replace('_','-').toLowerCase()===S.lang.toLowerCase())||vs.find(ok)}
+function fillVoices(){
+  if(!('speechSynthesis' in window))return;
+  const vs=speechSynthesis.getVoices();if(!vs.length)return;
+  const sel=$('voiceSel');sel.textContent='';
+  const o0=document.createElement('option');o0.value='';o0.textContent='Auto (match language)';sel.appendChild(o0);
+  for(const v of vs){const o=document.createElement('option');o.value=v.name;o.textContent=v.name+' ('+v.lang+')';sel.appendChild(o)}
+  if(!S.voiceInit){S.voiceInit=true;const m=findMale();if(m)S.voice=m.name;save()}
+  sel.value=S.voice;if(sel.value!==S.voice)sel.value='';
+}
+if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=fillVoices;setTimeout(fillVoices,300)}
 
 /* ---------- settings sheet ---------- */
 const sheet=$('sheet');
@@ -953,11 +982,16 @@ for(const el of sheet.querySelectorAll('[data-k]')){
   el.addEventListener(el.type==='range'||el.type==='color'?'input':'change',()=>{S[k]=el.type==='checkbox'?el.checked:(el.type==='range'||el.type==='number')?+el.value:el.value.trim();save()});
 }
 sheet.querySelector('[data-k=face]').addEventListener('change',e=>{e.target.checked?startFace():stopFace()});
+$('voiceTest').onclick=()=>speak('Hello. I am '+S.name+'... I am here to help you.');
+$('gentleBtn').onclick=()=>{S.rate=.85;S.pitch=.9;const m=findMale();if(m)S.voice=m.name;save();
+  for(const k of['rate','pitch']){const el=sheet.querySelector('[data-k='+k+']');if(el)el.value=S[k]}
+  $('voiceSel').value=S.voice;$('voiceSt').textContent=m?'':'No male voice found on this phone. Pick one from the list.';
+  speak('Hello. I am '+S.name+'... Are you okay?')};
 setMode(S.mode);bleStatus(false);
 if(S.face)startFace();
 if('speechSynthesis' in window)speechSynthesis.getVoices();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>log('sw: '+e.message));
-log('RatioBot v1.3 ready. Tap the face to talk, long-press for settings.');
+log('RatioBot v1.4 ready. Tap the face to talk, long-press for settings.');
 }
 </script>
 </body>
