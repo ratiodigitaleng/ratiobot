@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0A0A0F">
 <meta name="mobile-web-app-capable" content="yes">
-<title>RatioBot v1.4</title>
+<title>RatioBot v1.5</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -69,7 +69,7 @@ code{font:12px ui-monospace,Menlo,monospace;color:var(--ink);overflow-wrap:anywh
 <button id="gear" aria-label="Settings">⚙</button>
 
 <div class="sheet" id="sheet" role="dialog" aria-label="RatioBot settings">
-  <div class="hd"><b>RatioBot <span class="badge">v1.4</span></b><button class="btn" id="close">Close</button></div>
+  <div class="hd"><b>RatioBot <span class="badge">v1.5</span></b><button class="btn" id="close">Close</button></div>
 
   <section><h3>Body (ESP32)</h3>
     <div class="row"><button class="btn pri" id="bleBtn">Connect ESP32 (Bluetooth)</button><span class="mut" id="bleSt">Not connected — commands are simulated</span></div>
@@ -88,6 +88,15 @@ code{font:12px ui-monospace,Menlo,monospace;color:var(--ink);overflow-wrap:anywh
     </div>
     <label>Speed <input type="range" min="60" max="255" data-k="speed"></label>
     <label>Auto mode: stop distance (cm) <input type="number" min="5" max="100" data-k="stopDist"></label>
+  </section>
+
+  <section><h3>Face</h3>
+    <div class="two">
+      <label>Eye style <select data-k="style"><option value="friendly">Friendly (round eyes)</option><option value="cartoon">Cartoon (bars)</option></select></label>
+      <label>Face size <input type="range" min="0.6" max="1.4" step="0.05" data-k="size"></label>
+    </div>
+    <label class="ck"><input type="checkbox" data-k="mouth"> Show mouth</label>
+    <label class="ck"><input type="checkbox" data-k="circuit"> Circuit lines background</label>
   </section>
 
   <section><h3>Expressions</h3><div class="grid" id="exprs"></div></section>
@@ -136,7 +145,9 @@ const cv=$('face'),ctx=cv.getContext('2d');
 let W=0,H=0;
 const bgc=$('bg'),bctx=bgc.getContext('2d');
 function drawCircuit(){
-  bctx.fillStyle='#0A0A0F';bctx.fillRect(0,0,W,H);
+  let on=false;try{on=!!S.circuit}catch(e){}
+  bctx.fillStyle=on?'#0A0A0F':'#000';bctx.fillRect(0,0,W,H);
+  if(!on)return;
   let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
   const step=Math.max(24,Math.min(W,H)/16);
   for(let i=0;i<46;i++){
@@ -155,7 +166,7 @@ function resize(){const d=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHe
 addEventListener('resize',resize);resize();
 
 /* ---------- settings ---------- */
-const DEF={name:'RatioBot',key:'',model:'gemini-2.5-flash',lang:'en-US',rate:.85,pitch:.9,voice:'',voiceInit:false,speed:180,stopDist:25,mode:'voice',always:false,color:'#A3FF12',face:false,track:false,flip:false,motion:true};
+const DEF={name:'RatioBot',key:'',model:'gemini-2.5-flash',lang:'en-US',rate:.85,pitch:.9,voice:'',voiceInit:false,speed:180,stopDist:25,mode:'voice',always:false,color:'#A3FF12',style:'friendly',size:1,mouth:true,circuit:false,face:false,track:false,flip:false,motion:true};
 const VIO='#7C3AED',CYAN='#22D3EE',ORG='#FF7A1A';
 let S={...DEF};
 try{S={...DEF,...JSON.parse(localStorage.getItem('robotface')||'{}')}}catch(e){}
@@ -640,6 +651,134 @@ function renderExpression(name,cxL,cxR,cy,ox,oy,ew,eh,sw,bl,talk,color,t,alpha,s
   ctx.restore();
 }
 
+/* ---------- friendly style (round lens eyes) ---------- */
+const FBASE={s:1,p:1,ti:0,to:0,b:0,bc:0,dim:0};
+const FX={
+  neutral:{},listening:{s:1.05},happy:{b:.42,bc:1},smile:{b:.34,bc:1},love:{s:1.05},sparkle:{s:1.06},
+  excited:{s:1.1,b:.22,bc:1},surprised:{s:1.14,p:.72},bored:{ti:.46,to:.46},annoyed:{ti:.42,to:.22,b:.12},
+  confused:{L:{s:.88},R:{s:1.08,ti:.12}},thinking:{ti:.26,to:.26},sad:{ti:.04,to:.42,dim:.15},
+  gloomy:{ti:.36,to:.5,dim:.45},angry:{ti:.52,to:.04,b:.08},sleepy:{ti:.68,to:.68,b:.12},
+  wink:{R:{ti:.6,to:.6,b:.4,bc:1}},dizzy:{},sweat:{ti:.2,to:.1},embarrassed:{b:.4,bc:1},
+  shy:{ti:.1,to:.1,b:.4,bc:1},sick:{ti:.3,to:.3,dim:.3},money:{s:1.06},glitch:{}
+};
+const FCOL={angry:'#FF7A1A',love:'#ff4d7d',shy:'#ff6b9a'};
+function fTarget(name,side){const e=FX[name]||{};const o={...FBASE,...e};delete o.L;delete o.R;Object.assign(o,(side<0?e.L:e.R)||{});return o}
+const fcur={L:{...FBASE},R:{...FBASE}};let fcol=null;
+function lerpHex(a,b,k){return a.map((v,i)=>v+(b[i]-v)*k)}
+function hexRgb(h){h=String(h).replace('#','');return[0,2,4].map(i=>parseInt(h.substr(i,2),16)||0)}
+function drawFriendly(cxL,cxR,cy,R,bl,talk,t,dt){
+  const k=1-Math.exp(-dt*11);
+  for(const sd of['L','R']){const tg=fTarget(expr,sd==='L'?-1:1),c=fcur[sd];for(const key in tg)c[key]+=(tg[key]-c[key])*k}
+  const tc=hexRgb(FCOL[expr]||S.color);fcol=fcol?lerpHex(fcol,tc,k):tc;
+  const col=`rgb(${fcol.map(Math.round).join(',')})`;
+  const close=(1-bl)/.92;
+  for(const[cx,side,p]of[[cxL,-1,fcur.L],[cxR,1,fcur.R]])friendlyEye(cx,cy,R*p.s,p,side,close,col,t,talk);
+  friendlyExtras({lx:cxL,rx:cxR,ly:cy,ry:cy,R,t,col});
+}
+function friendlyEye(cx,cy,R,p,side,close,col,t,talk){
+  const ringW=R*.15,outer=R+ringW/2,D=outer*2,top=cy-outer,bot=cy+outer,pad=R*1.2;
+  let ti=p.ti,to=p.to,b=p.b;
+  ti+=(1-ti)*close*.58;to+=(1-to)*close*.58;b+=(1-b)*close*.42;
+  const cl=side<0?to:ti,cr=side<0?ti:to;
+  const ytL=top+cl*D,ytR=top+cr*D,yb=bot-b*D,bcu=p.bc*b*D*.55;
+  const visible=Math.min(yb-bcu,yb)-Math.max(ytL,ytR);
+  ctx.save();
+  if(visible<R*.18){
+    // closed eye: a soft glowing line where the lids meet
+    const ym=(Math.max(ytL,ytR)+yb)/2;
+    ctx.strokeStyle=col;ctx.shadowColor=col;ctx.shadowBlur=R*.4;ctx.lineWidth=ringW*.9;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(cx-R*.95,ym-R*.05);ctx.quadraticCurveTo(cx,ym+R*.32*(p.bc>.5?-1:1),cx+R*.95,ym-R*.05);ctx.stroke();
+    ctx.restore();return;
+  }
+  ctx.beginPath();
+  ctx.moveTo(cx-outer-pad,ytL-(ytR-ytL)*pad/D);ctx.lineTo(cx+outer+pad,ytR+(ytR-ytL)*pad/D);
+  ctx.lineTo(cx+outer+pad,yb+bcu*1.2);ctx.lineTo(cx+outer,yb+bcu*.9);ctx.quadraticCurveTo(cx,yb-bcu*2.6,cx-outer,yb+bcu*.9);ctx.lineTo(cx-outer-pad,yb+bcu*1.2);
+  ctx.closePath();ctx.clip();
+  // glowing ring
+  ctx.globalAlpha=1-p.dim;
+  ctx.strokeStyle=col;ctx.shadowColor=col;ctx.shadowBlur=R*(.3+(listening?.1*Math.sin(t*5):0))*talk;
+  ctx.lineWidth=ringW;ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);ctx.stroke();
+  ctx.shadowBlur=0;ctx.globalAlpha=1;
+  // glossy lens, moves a little inside the ring
+  const lr=R*.8*p.p,lx=cx+gx*R*.14,ly=cy+gy*R*.12;
+  if(expr==='love'){
+    ctx.fillStyle=col;ctx.shadowColor=col;ctx.shadowBlur=R*.3;drawHeart(lx,ly+R*.05,lr*.95*(1+.06*Math.sin(t*6)));ctx.shadowBlur=0;
+  }else{
+    const g=ctx.createRadialGradient(lx-lr*.35,ly-lr*.4,lr*.05,lx,ly,lr);
+    g.addColorStop(0,'#5a5a5a');g.addColorStop(.45,'#262626');g.addColorStop(1,'#060606');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(lx,ly,lr,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.08)';ctx.lineWidth=R*.03;ctx.stroke();
+    if(expr==='dizzy'){
+      ctx.save();ctx.translate(lx,ly);ctx.rotate(t*4.5*side);ctx.strokeStyle=col;ctx.lineWidth=R*.07;ctx.lineCap='round';ctx.beginPath();
+      for(let i=0;i<=48;i++){const f=i/48,a=f*2.4*Math.PI*2,rr=f*lr*.85;i?ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr):ctx.moveTo(0,0)}
+      ctx.stroke();ctx.restore();
+    }else if(expr==='money'){
+      ctx.save();ctx.strokeStyle=col;ctx.lineWidth=R*.09;ctx.lineCap='round';const q=lr*.55;ctx.beginPath();
+      ctx.moveTo(lx-q*.6,ly-q*.75);ctx.lineTo(lx,ly);ctx.lineTo(lx+q*.6,ly-q*.75);ctx.moveTo(lx,ly);ctx.lineTo(lx,ly+q*.85);
+      ctx.moveTo(lx-q*.5,ly+q*.2);ctx.lineTo(lx+q*.5,ly+q*.2);ctx.moveTo(lx-q*.5,ly+q*.5);ctx.lineTo(lx+q*.5,ly+q*.5);ctx.stroke();ctx.restore();
+    }else if(expr==='sparkle'){
+      ctx.save();ctx.fillStyle='#fff';ctx.globalAlpha=.85;const sp=1+.12*Math.sin(t*6);drawStar4(lx,ly,lr*.45*sp,lr*.6*sp);ctx.restore();
+    }
+    // glass highlights
+    ctx.fillStyle='rgba(255,255,255,.55)';ctx.beginPath();ctx.ellipse(lx+lr*.38,ly-lr*.42,lr*.17,lr*.13,-.5,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,.18)';ctx.beginPath();ctx.arc(lx-lr*.32,ly+lr*.4,lr*.07,0,Math.PI*2);ctx.fill();
+  }
+  if(expr==='glitch'&&Math.random()<.35){ctx.fillStyle='#000';const yy=cy-R+Math.random()*R*2;ctx.fillRect(cx-R*1.3,yy,R*2.6,R*(.05+Math.random()*.12))}
+  ctx.restore();
+}
+function friendlyExtras(g){
+  const R=g.R,n=expr;
+  ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+  if(n==='confused'||n==='thinking'){const bob=n==='thinking'?Math.sin(g.t*4.5)*R*.08:0;drawQMark(g.rx+R*1.25,g.ry-R*1.25+bob,R*.7,R*.22)}
+  if(n==='love'||n==='shy'){drawBlush(g.lx,g.ly+R*1.25,R*1.15,'rgba(255,65,115,.45)');drawBlush(g.rx,g.ry+R*1.25,R*1.15,'rgba(255,65,115,.45)')}
+  if(n==='surprised'){ctx.fillStyle=CYAN;ctx.shadowColor=CYAN;ctx.shadowBlur=R*.3;const sp=1+.15*Math.sin(g.t*7);drawStar4(g.lx-R*1.35,g.ly-R*1.05,R*.16*sp,R*.22*sp)}
+  if(n==='sleepy'){
+    ctx.strokeStyle=CYAN;ctx.shadowColor=CYAN;ctx.shadowBlur=R*.2;ctx.lineWidth=Math.max(2,R*.06);
+    for(let i=0;i<3;i++){const q=((g.t*.42)+i*.33)%1;ctx.globalAlpha=Math.sin(Math.PI*q);
+      ctx.beginPath();ctx.arc(g.rx+R*(.9+i*.25)+Math.sin(g.t*2.4+i)*R*.06,g.ry-R*(.6+q*1.1),R*(.07+i*.035),0,Math.PI*2);ctx.stroke()}
+  }
+  if(n==='sweat'){const q=(g.t*.72)%1,dx=g.rx+R*1.3,dy=g.ry-R*.3+q*R*.8,dr=R*.17;ctx.globalAlpha=Math.sin(Math.PI*q);ctx.fillStyle=CYAN;ctx.shadowColor=CYAN;ctx.shadowBlur=R*.25;
+    ctx.beginPath();ctx.moveTo(dx,dy-dr*1.45);ctx.bezierCurveTo(dx+dr*1.05,dy-dr*.1,dx+dr*1.05,dy+dr*1.1,dx,dy+dr*1.1);ctx.bezierCurveTo(dx-dr*1.05,dy+dr*1.1,dx-dr*1.05,dy-dr*.1,dx,dy-dr*1.45);ctx.fill()}
+  if(n==='embarrassed'){ctx.strokeStyle=CYAN;ctx.shadowColor=CYAN;ctx.shadowBlur=R*.2;ctx.lineWidth=Math.max(2,R*.08);
+    for(let i=0;i<3;i++){const x=g.rx+R*(.7+i*.2),y=g.ry-R*1.15;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y-R*(.28+i*.06)-Math.sin(g.t*8+i)*R*.03);ctx.stroke()}}
+  if(n==='sick'){const mw=(g.rx-g.lx)+R*2.4,mh=R*1.35,mx=(g.lx+g.rx)/2-mw/2,my=g.ly+R*.95;
+    ctx.strokeStyle='#b8dcff';ctx.lineWidth=Math.max(2,R*.05);ctx.beginPath();ctx.moveTo(mx,my+mh*.2);ctx.lineTo(mx-R*.6,my-R*.3);ctx.moveTo(mx+mw,my+mh*.2);ctx.lineTo(mx+mw+R*.6,my-R*.3);ctx.stroke();
+    ctx.fillStyle='#cbe6ff';rrect(mx,my,mw,mh,R*.25);ctx.fill();ctx.strokeStyle='rgba(95,145,195,.45)';
+    for(const f of[.35,.6,.82]){ctx.beginPath();ctx.moveTo(mx+mw*.1,my+mh*f);ctx.quadraticCurveTo(mx+mw*.5,my+mh*(f+.05),mx+mw*.9,my+mh*f);ctx.stroke()}}
+  ctx.restore();
+}
+
+/* ---------- mouth ---------- */
+const MX={neutral:{c:.35,w:.7},listening:{c:.3,w:.6},happy:{c:1,w:1},smile:{c:.8,w:.9},love:{c:1,w:.9},sparkle:{c:.9,w:.8,o:.25},
+  excited:{c:1,w:1,o:.35},surprised:{c:0,w:.45,o:.75},bored:{c:0,w:.7},annoyed:{c:-.2,w:.6},confused:{c:0,w:.7,v:1},thinking:{c:-.1,w:.45},
+  sad:{c:-.8,w:.8},gloomy:{c:-.6,w:.6},angry:{c:-.6,w:.7},sleepy:{c:0,w:.32,o:.2},wink:{c:.9,w:.8},dizzy:{c:0,w:.8,v:1},sweat:{c:-.1,w:.7,v:1},
+  embarrassed:{c:.3,w:.6,v:1},shy:{c:.6,w:.5},money:{c:1,w:1,o:.3},glitch:{c:0,w:.8,v:.5},sick:{c:0,w:.5}};
+const mcur={c:.35,w:.7,o:0,v:0};let lastWord=0,userJaw=0,userSmile=0,userMouthT=0;
+function drawMouth(cx,cy,U,t,dt,now){
+  const m={c:0,w:.7,o:0,v:0,...(MX[expr]||MX.neutral)};
+  let o=m.o,c=m.c;
+  if(speaking){const env=Math.exp(-(now-lastWord)/320);o=Math.max(o,(.25+.75*Math.abs(Math.sin(t*13)))*(.55+.45*env)*.8)}
+  if(S.face&&now-userMouthT<600){o=Math.max(o,clamp((userJaw-.08)*1.4,0,1));c=clamp(c+userSmile*.8,-1,1)}
+  const k=1-Math.exp(-dt*(speaking?22:10));
+  mcur.c+=(c-mcur.c)*k;mcur.w+=(m.w-mcur.w)*k;mcur.o+=(o-mcur.o)*k;mcur.v+=(m.v-mcur.v)*k;
+  const w=U*.95*mcur.w,lw=Math.max(2.5,U*.13),curve=mcur.c*U*.32;
+  const colr=expr==='angry'?ORG:(FCOL[expr]&&S.style==='friendly'?FCOL[expr]:S.color);
+  ctx.save();ctx.strokeStyle=colr;ctx.fillStyle='#000';ctx.shadowColor=S.style==='friendly'?colr:VIO;ctx.shadowBlur=U*.3;
+  ctx.lineWidth=lw;ctx.lineCap='round';ctx.lineJoin='round';
+  if(mcur.o>.06){
+    // open mouth: an outlined shape whose top follows the smile curve
+    const h=U*.55*mcur.o,ow=Math.max(w*.75,U*.35);
+    ctx.beginPath();ctx.moveTo(cx-ow/2,cy+h*.5);ctx.quadraticCurveTo(cx,cy-h*.2+curve*.5,cx+ow/2,cy+h*.5);
+    ctx.quadraticCurveTo(cx,cy+h*1.2+curve*.3,cx-ow/2,cy+h*.5);
+    ctx.closePath();ctx.fill();ctx.stroke();
+  }else if(mcur.v>.1){
+    ctx.beginPath();for(let i=0;i<=24;i++){const f=i/24,x=cx-w/2+f*w,y=cy+Math.sin(f*Math.PI*3+t*(expr==='dizzy'?6:2))*U*.08*mcur.v+curve*4*f*(1-f);i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke();
+  }else{
+    ctx.beginPath();ctx.moveTo(cx-w/2,cy);ctx.quadraticCurveTo(cx,cy+curve*2,cx+w/2,cy);ctx.stroke();
+  }
+  ctx.restore();
+}
+
 let nextBlink=performance.now()+1800,blinkStart=-1,justDbl=false,last=performance.now();
 function frame(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;const t=now/1000;
@@ -658,28 +797,36 @@ function frame(now){
 
   if(driveDir){tgx=driveDir.x;tgy=driveDir.y}
   else if(faceSeen&&now-faceSeen<700){tgx=faceGaze.x;tgy=faceGaze.y;nextLook=now+1500}
-  else if(now>nextLook){if(Math.random()<.35){tgx=0;tgy=0}else{tgx=(Math.random()*2-1)*.7;tgy=(Math.random()*2-1)*.45}nextLook=now+1200+Math.random()*3000}
+  else if(now>nextLook){if(Math.random()<.35){tgx=0;tgy=0}else{tgx=(Math.random()*2-1)*.4;tgy=(Math.random()*2-1)*.3}nextLook=now+1200+Math.random()*3000}
   const gk=1-Math.exp(-dt*14);gx+=(tgx-gx)*gk;gy+=(tgy-gy)*gk;
 
   ctx.shadowBlur=0;
   ctx.clearRect(0,0,W,H);
 
-  const ew=Math.min(W*.095,H*.19);
-  const eh=ew*2.1;
-  const sw=ew*.28;
-  const gap=ew*2.5;
-  const ox=gx*ew*.55,oy=gy*ew*.38;
-  const bob=speaking?Math.sin(t*14)*ew*.045:Math.sin(t*1.6)*ew*.012;
+  const sz=clamp(+S.size||1,.6,1.4);
+  const bob=speaking?Math.sin(t*14)*.045:Math.sin(t*1.6)*.012;
   const talk=speaking?1+.07*Math.sin(t*20):1;
-  const cxL=W/2-gap/2+ox,cxR=W/2+gap/2+ox,cy=H/2+oy+bob;
-
-  if(transT<1){
-    const e=transT*transT*(3-2*transT);
-    renderExpression(prevExpr,cxL,cxR,cy,ox,oy,ew,eh,sw,bl,talk,S.color,t,1-e,1-.16*e);
-    renderExpression(expr,cxL,cxR,cy,ox,oy,ew,eh,sw,bl,talk,S.color,t,e,.84+.16*e);
+  let U,eyeHalfW,eyeHalfH,gap;
+  if(S.style==='friendly'){U=Math.min(W*.07,H*.14)*sz;eyeHalfW=eyeHalfH=U*1.16;gap=U*4.2}
+  else{U=Math.min(W*.095,H*.19)*sz;eyeHalfW=U*.6;eyeHalfH=U*1.05;gap=U*2.5}
+  const mouthOn=S.mouth&&expr!=='sick';
+  const maxX=Math.max(0,W/2-gap/2-eyeHalfW-W*.05);
+  const maxY=Math.max(0,H/2-eyeHalfH-H*.07-(mouthOn?U*.9:0));
+  const ox=gx*maxX*.92,oy=gy*maxY*(gy<0?1:.7);
+  const cxL=W/2-gap/2+ox,cxR=W/2+gap/2+ox,cy=H/2+oy+bob*U;
+  if(S.style==='friendly'){
+    drawFriendly(cxL,cxR,cy,U,bl,talk,t,dt);
   }else{
-    renderExpression(expr,cxL,cxR,cy,ox,oy,ew,eh,sw,bl,talk,S.color,t,1,1);
+    const ew=U,eh=ew*2.1,sw=ew*.28;
+    if(transT<1){
+      const e=transT*transT*(3-2*transT);
+      renderExpression(prevExpr,cxL,cxR,cy,ox,oy,ew,eh,sw,bl,talk,S.color,t,1-e,1-.16*e);
+      renderExpression(expr,cxL,cxR,cy,ox,oy,ew,eh,sw,bl,talk,S.color,t,e,.84+.16*e);
+    }else{
+      renderExpression(expr,cxL,cxR,cy,ox,oy,ew,eh,sw,bl,talk,S.color,t,1,1);
+    }
   }
+  if(mouthOn)drawMouth(W/2+ox*.92,cy+(S.style==='friendly'?U*1.45:U*1.6),U,t,dt,now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -815,7 +962,8 @@ function speak(text){
   const vs=speechSynthesis.getVoices(),L=S.lang.toLowerCase(),pre=L.split('-')[0]+'-';
   const v=(S.voice&&vs.find(v=>v.name===S.voice))||vs.find(v=>v.lang.replace('_','-').toLowerCase()===L)||vs.find(v=>v.lang.replace('_','-').toLowerCase().startsWith(pre));
   if(v)u.voice=v;
-  u.onstart=()=>{speaking=true};
+  u.onstart=()=>{speaking=true;lastWord=performance.now()};
+  u.onboundary=()=>{lastWord=performance.now()};
   u.onend=u.onerror=()=>{speaking=false;if(S.always&&S.mode==='voice'&&!micBlocked)setTimeout(listen,350)};
   speechSynthesis.speak(u);
 }
@@ -842,7 +990,8 @@ function listen(){
 /* ---------- screen ---------- */
 let wake=null,started=false;
 async function keepAwake(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&started)keepAwake()});
+document.addEventListener('visibilitychange',()=>{const vis=document.visibilityState==='visible';if(vis&&started)keepAwake();
+  if(typeof stopFace==='function'){if(!vis&&camStream)stopFace();else if(vis&&S.face&&!camStream)startFace()}});
 async function firstStart(){
   started=true;keepAwake();
   try{await document.documentElement.requestFullscreen?.();await screen.orientation?.lock?.('landscape')}catch(e){}
@@ -891,7 +1040,8 @@ function stopFace(){cancelAnimationFrame(detTimer);if(camStream){camStream.getTr
 function detLoop(){
   detTimer=requestAnimationFrame(detLoop);
   const now=performance.now();
-  if(!landmarker||!camStream||cam.readyState<2||now-lastDet<100)return;
+  const every=(faceSeen&&now-faceSeen<2500)?100:500;
+  if(!landmarker||!camStream||cam.readyState<2||now-lastDet<every)return;
   lastDet=now;
   let r;try{r=landmarker.detectForVideo(cam,now)}catch(e){return}
   if(!r.faceLandmarks||!r.faceLandmarks.length){
@@ -900,7 +1050,11 @@ function detLoop(){
     return;
   }
   const lm=r.faceLandmarks[0],nose=lm[1],flip=S.flip?-1:1;
-  faceGaze={x:clamp((.5-nose.x)*2.4*flip,-.8,.8),y:clamp((nose.y-.5)*1.8,-.6,.6)};
+  const ca=lm[234],cb=lm[454],fh=lm[10],ch=lm[152];
+  const cl=Math.min(ca.x,cb.x),cr=Math.max(ca.x,cb.x);
+  const yaw=cr-cl>.01?((nose.x-cl)/(cr-cl)-.5)*2:0;
+  const pit=ch.y-fh.y>.01?(nose.y-fh.y)/(ch.y-fh.y)-.56:0;
+  faceGaze={x:clamp((-yaw*1.6+(.5-nose.x)*1.4)*flip,-1,1),y:clamp(pit*4.2+(nose.y-.5)*1.2,-1,1)};
   const wasGone=!faceSeen||now-faceSeen>10000;
   faceSeen=now;lastInteract=now;
   const b={};for(const c of(r.faceBlendshapes&&r.faceBlendshapes[0]||{categories:[]}).categories)b[c.categoryName]=c.score;
@@ -908,6 +1062,7 @@ function detLoop(){
   const smile=avg('mouthSmileLeft','mouthSmileRight'),frown=avg('mouthFrownLeft','mouthFrownRight'),
         browDown=avg('browDownLeft','browDownRight'),jaw=v('jawOpen'),browUp=v('browInnerUp'),
         wide=avg('eyeWideLeft','eyeWideRight'),bl=v('eyeBlinkLeft'),br=v('eyeBlinkRight');
+  userJaw=jaw;userSmile=Math.max(0,smile-.2)-Math.max(0,frown-.15);userMouthT=now;
   let react=null,mood='a person, neutral face';
   const both=bl>.5&&br>.5;
   if(both){if(!userClosed){userClosed=true;closedSince=now}
@@ -987,11 +1142,13 @@ $('gentleBtn').onclick=()=>{S.rate=.85;S.pitch=.9;const m=findMale();if(m)S.voic
   for(const k of['rate','pitch']){const el=sheet.querySelector('[data-k='+k+']');if(el)el.value=S[k]}
   $('voiceSel').value=S.voice;$('voiceSt').textContent=m?'':'No male voice found on this phone. Pick one from the list.';
   speak('Hello. I am '+S.name+'... Are you okay?')};
+sheet.querySelector('[data-k=circuit]').addEventListener('change',drawCircuit);
+drawCircuit();
 setMode(S.mode);bleStatus(false);
 if(S.face)startFace();
 if('speechSynthesis' in window)speechSynthesis.getVoices();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>log('sw: '+e.message));
-log('RatioBot v1.4 ready. Tap the face to talk, long-press for settings.');
+log('RatioBot v1.5 ready. Tap the face to talk, long-press for settings.');
 }
 </script>
 </body>

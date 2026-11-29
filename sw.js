@@ -1,5 +1,5 @@
 // RatioBot service worker: network first, so updates show right away; cached copy when offline.
-const CACHE = 'ratiobot-v1.4';
+const CACHE = 'ratiobot-v1.5';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
