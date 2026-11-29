@@ -3,9 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0A0A0F">
 <meta name="mobile-web-app-capable" content="yes">
-<title>RatioBot v1.2</title>
+<title>RatioBot v1.3</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{--bg:#0A0A0F;--ink:#eef2ea;--mut:#8b8fa3;--line:#23212f;--card:#12111a;--acc:#A3FF12;--vio:#7C3AED;--cyan:#22D3EE;--org:#FF7A1A}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
@@ -66,7 +69,7 @@ code{font:12px ui-monospace,Menlo,monospace;color:var(--ink);overflow-wrap:anywh
 <button id="gear" aria-label="Settings">⚙</button>
 
 <div class="sheet" id="sheet" role="dialog" aria-label="RatioBot settings">
-  <div class="hd"><b>RatioBot <span class="badge">v1.2</span></b><button class="btn" id="close">Close</button></div>
+  <div class="hd"><b>RatioBot <span class="badge">v1.3</span></b><button class="btn" id="close">Close</button></div>
 
   <section><h3>Body (ESP32)</h3>
     <div class="row"><button class="btn pri" id="bleBtn">Connect ESP32 (Bluetooth)</button><span class="mut" id="bleSt">Not connected — commands are simulated</span></div>
@@ -953,7 +956,8 @@ sheet.querySelector('[data-k=face]').addEventListener('change',e=>{e.target.chec
 setMode(S.mode);bleStatus(false);
 if(S.face)startFace();
 if('speechSynthesis' in window)speechSynthesis.getVoices();
-log('RatioBot v1.2 ready. Tap the face to talk, long-press for settings.');
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>log('sw: '+e.message));
+log('RatioBot v1.3 ready. Tap the face to talk, long-press for settings.');
 }
 </script>
 </body>
